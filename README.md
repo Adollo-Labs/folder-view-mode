@@ -1,20 +1,36 @@
-# FolderView
+# Folder View Mode
 
-[Скачать FolderView.exe](https://github.com/Adollo-Labs/folder-view-mode/releases/latest/download/FolderView.exe)
+English · [Русский](README.ru.md)
 
-Настройка вида, сортировки и группировки в Проводнике для выбранной папки или диска и всех подпапок. Поддерживает перетаскивание и отмену последнего применения. Программа не открывает каждую папку в Проводнике.
+Set the view, sort order and grouping for a folder or an entire drive in Windows File Explorer. Apply the same settings to all subfolders without opening them one by one.
 
-## Использование
+**[Download FolderViewMode.exe](https://github.com/Adollo-Labs/folder-view-mode/releases/latest/download/FolderViewMode.exe)** · [All releases](https://github.com/Adollo-Labs/folder-view-mode/releases)
 
-Портативная утилита для 64-разрядной Windows с .NET Framework 4.8. Запускайте от обычного пользователя. Для сборки запустите build.cmd в папке с исходниками.
+<img src="docs/view-en.png" width="622" alt="Folder View Mode set to show large icons in D:\Photos and its subfolders, newest files first, with grouping off">
 
-1. Закройте вкладки Проводника, открытые в целевой папке и её подпапках.
-2. Перетащите папку или диск в окно, вставьте полный путь или нажмите «Обзор». Можно также передать путь первым аргументом EXE.
-3. Выберите вид, сортировку и группировку. Для отдельных настроек доступно «Не менять». Галочка подпапок распространяет изменения на всё дерево.
-4. Нажмите «Применить», проверьте путь в подтверждении и откройте папку заново.
+## Quick start
 
-Программа меняет настройки Проводника текущего пользователя в HKCU. Файлы, desktop.ini и глобальные шаблоны она не меняет. Через SHGetViewStatePropertyBag определяется запись выбранной папки. Утилита сопоставляет сохранённые в BagMRU идентификаторы с путями и обновляет параметры в Bags для стандартных шаблонов. Для подпапок без своего вида используется Inherit. Счётчик показывает число обработанных записей кэша, а не число каталогов на диске.
+Run the portable EXE as a regular user on 64-bit Windows with .NET Framework 4.8. The app uses Russian when the Windows display language is Russian and English otherwise.
 
-Последняя копия изменяемых значений и путей хранится в %LOCALAPPDATA%\FolderView\last.xml и заменяется при следующем применении. Отмена проверяет соответствие пути и сохранённых значений. Она не очищает кэш и не меняет записи, созданные Проводником после применения, в том числе в подпапках, впервые открытых после него.
+1. Drop a folder or drive into the window, click **Browse**, or paste a full path. You can also pass the path as the first command-line argument.
+2. Select **Include all subfolders** to apply your settings throughout the folder tree.
+3. Choose a view, sort order and grouping. Use **Keep current** for any setting you want to leave alone.
+4. Close File Explorer tabs showing the affected folders so they cannot overwrite your changes. Click **Apply**, check the path and confirm. Reopen the folder to see the result.
 
-Настройки хранятся в ограниченном кэше Windows. Сброс вида, удаление записей из кэша и обновления Windows могут изменить результат. Специальные папки, библиотеки, сетевые ресурсы и пути через псевдонимы могут использовать отдельные настройки. Постоянного фонового процесса нет.
+To turn off grouping everywhere under Downloads while preserving each folder’s layout, select **Keep current** for both **View** and **Sort by**, then choose **No grouping**.
+
+## Undo and privacy
+
+**Undo last change** restores saved values that still match the last operation. Each application replaces the previous backup. The backup contains folder paths and view settings and stays on your computer at `%LOCALAPPDATA%\FolderView\last.xml`. This path is shared with version 1.0. Undo skips entries created later, including folders first opened after the change.
+
+## How it works
+
+Folder View Mode uses `SHGetViewStatePropertyBag` to identify the selected folder. It maps cached `BagMRU` entries to paths, updates matching views in `Bags` and sets `Inherit` defaults for subfolders without a saved view. The count shows cached folder entries updated. New subfolders can inherit the settings even after the app exits.
+
+Changes affect the current user’s File Explorer settings in `HKCU`. The app leaves your files, `desktop.ini` and global templates alone. Windows may evict cached entries or reset them during updates. Libraries, special folders, network shares and alternate paths can use separate settings.
+
+## Build and license
+
+Run `build.cmd` from the source directory on Windows x64 with .NET Framework 4.8 to build `FolderViewMode.exe`. No additional packages are required.
+
+[MIT License](LICENSE) © 2026 Adollo-Labs

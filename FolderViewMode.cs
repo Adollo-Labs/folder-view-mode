@@ -9,6 +9,11 @@ using System.Threading;
 using System.Xml.Linq;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+[assembly: System.Reflection.AssemblyTitle("Folder View Mode")]
+[assembly: System.Reflection.AssemblyProduct("Folder View Mode")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyCopyright("Copyright © 2026 Adollo-Labs")]
+
 [ComImport,Guid("55272A00-42CB-11CE-8135-00AA004BB851"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface Bag {
  void Read([MarshalAs(UnmanagedType.LPWStr)] string key,[In,Out,MarshalAs(UnmanagedType.Struct)] ref object val, IntPtr err);
@@ -67,7 +72,7 @@ class Engine {
  using(var w=Registry.CurrentUser.OpenSubKey(Shell(n),true))w.DeleteValue(token);
  return n;
  }}}
- throw new IOException("Проводник не выделил запись для этой папки.");
+ throw new IOException(Ui.NoSlot);
  }
  static string Norm(string path){return path.TrimEnd('\\')+"\\";}
  static void Scan(RegistryKey node,byte[] parent,string root,bool recursive,Dictionary<int,string> found,int depth){
@@ -105,18 +110,18 @@ class Engine {
  using(var k=Registry.CurrentUser.OpenSubKey(Sub(row))){
  foreach(var kv in values){
  object old=k==null?null:k.GetValue(kv.Key);
- if(old!=null&&old.GetType()!=kv.Value.GetType())throw new IOException("Неизвестный формат "+kv.Key);
+ if(old!=null&&old.GetType()!=kv.Value.GetType())throw new IOException(Ui.Unknown+kv.Key);
  row.Add(new XElement("v",new XAttribute("key",kv.Key),new XAttribute("exists",old!=null),new XAttribute("after",Encode(kv.Value)),Encode(old)));
  }}
  doc.Add(row);
  }
  public static string Apply(string path,bool rec,int view,int sort,int sd,int group,int gd){
- if(!Directory.Exists(path))throw new IOException("Папка недоступна.");
+ if(!Directory.Exists(path))throw new IOException(Ui.Unavailable);
  var values=Values(view,sort,sd,group,gd);
- if(values.Count==0)throw new IOException("Выберите хотя бы один параметр.");
+ if(values.Count==0)throw new IOException(Ui.Select);
  int slot=Identify(path);
  var found=Find(path,rec);
- if(!found.ContainsKey(slot)||!found[slot].Equals(Norm(path),StringComparison.OrdinalIgnoreCase))throw new IOException("Не удалось подтвердить путь в кэше Проводника. Изменения не внесены.");
+ if(!found.ContainsKey(slot)||!found[slot].Equals(Norm(path),StringComparison.OrdinalIgnoreCase))throw new IOException(Ui.Unverified);
  var doc=new XElement("backup",new XAttribute("root",path));
  int count=0;
  foreach(var pair in found){
@@ -138,7 +143,7 @@ class Engine {
  foreach(var row in doc.Elements())using(var k=Registry.CurrentUser.CreateSubKey(Sub(row))){
  foreach(var kv in values)k.SetValue(kv.Key,kv.Value);
  }
- return "Готово. Записей папок: "+count+(rec?". Включено наследование для подпапок.":". Подпапки не менялись.");
+ return string.Format(Ui.Done, count, rec ? Ui.Inherited : Ui.Single);
  }
  public static string Undo(){
  var doc=XElement.Load(backup);var found=Find((string)doc.Attribute("root"),true);
@@ -155,7 +160,7 @@ class Engine {
  else if(type is int)k.SetValue(name,int.Parse(item.Value));else k.SetValue(name,item.Value);
  done++;
  }}}
- return "Восстановлено параметров: "+done+". Пропущено: "+skipped+".";
+ return string.Format(Ui.Restored, done, skipped);
  }
 }
 
@@ -164,7 +169,7 @@ class MainWindow:Form {
  [STAThread] static void Main(string[] args){
  SetProcessDPIAware();Application.EnableVisualStyles();
  using(var m=new Mutex(true,@"Local\FolderView_App_927b35",out created)){
- if(!created){MessageBox.Show("Утилита уже открыта.");return;}
+ if(!created){MessageBox.Show(Ui.Already);return;}
  Application.Run(new MainWindow(args));
  }}
  static bool created;
@@ -189,38 +194,38 @@ class MainWindow:Form {
  public MainWindow(string[] args){
  using(var g=CreateGraphics())scale=g.DpiX/96f;
  AutoScaleMode=AutoScaleMode.None;Font=new Font("Segoe UI",10);ForeColor=ink;BackColor=Color.FromArgb(245,248,252);
- Text="FolderView   •   Вид папок";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+ Text="Folder View Mode";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
  FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
  ClientSize=new Size(Px(622),Px(508));
- Add(new Label{Font=new Font("Segoe UI Semibold",17),TextAlign=ContentAlignment.MiddleLeft},26,14,562,40,"Вид папок в Проводнике");
- Add(new Label{ForeColor=muted},28,59,570,26,"Перетащите папку или диск в окно либо укажите путь.");
+ Add(new Label{Font=new Font("Segoe UI Semibold",17),TextAlign=ContentAlignment.MiddleLeft},26,14,562,40,Ui.Heading);
+ Add(new Label{ForeColor=muted},28,59,570,26,Ui.Hint);
  path=Add(new TextBox(),29,92,451,32,args.Length>0?args[0]:"");
- browse=Btn("Обзор…",491,87,102,false);
- browse.Click+=delegate{using(var dlg=new FolderBrowserDialog{ShowNewFolderButton=false,Description="Выберите папку или диск",RootFolder=Environment.SpecialFolder.Desktop}){
+ browse=Btn(Ui.Browse,491,87,102,false);
+ browse.Click+=delegate{using(var dlg=new FolderBrowserDialog{ShowNewFolderButton=false,Description=Ui.Choose,RootFolder=Environment.SpecialFolder.Desktop}){
  if(Directory.Exists(path.Text))dlg.SelectedPath=path.Text;
  if(dlg.ShowDialog(this)==DialogResult.OK)path.Text=dlg.SelectedPath;}};
- rec=Add(new CheckBox{Checked=true},29,127,566,30,"Включая подпапки на всех уровнях");
+ rec=Add(new CheckBox{Checked=true},29,127,566,30,Ui.Recursive);
  Add(new Panel{BackColor=Color.FromArgb(218,226,237)},29,169,564,1,"");
- string names="Имя|Дата изменения|Дата создания|Размер|Тип элемента|Расширение файла|Дата доступа|Путь к папке|Продолжительность|Дата съёмки|Размеры изображения|Оценка";
- string dirs="По возрастанию|По убыванию";
- Title("Вид",29,188,135);
- view=List(172,188,421,"Не менять|Таблица|Список|Мелкие значки|Обычные значки|Крупные значки|Огромные значки|Плитка|Содержимое",1);
- Title("Сортировка",29,237,135);
- sort=List(172,237,230,"Не менять|"+names,1);sd=List(413,237,180,dirs,0);
- Title("Группировка",29,286,140);
- group=List(172,286,230,"Не менять|Без группировки|"+names,1);gd=List(413,286,180,dirs,0);
+ string names=Ui.Columns;
+ string dirs=Ui.Directions;
+ Title(Ui.View,29,188,135);
+ view=List(172,188,421,Ui.Modes,1);
+ Title(Ui.Sort,29,237,135);
+ sort=List(172,237,230,Ui.Keep+names,1);sd=List(413,237,180,dirs,0);
+ Title(Ui.Group,29,286,140);
+ group=List(172,286,230,Ui.Grouping+names,1);gd=List(413,286,180,dirs,0);
  sort.SelectedIndexChanged+=delegate{sd.Enabled=sort.SelectedIndex>0;};
  group.SelectedIndexChanged+=delegate{gd.Enabled=group.SelectedIndex>1;};gd.Enabled=false;
- Add(new Label{ForeColor=muted,Font=new Font("Segoe UI",9.5f)},29,338,570,49,"Перед применением закройте вкладки этой папки и её подпапок.\nОткрытые окна могут перезаписать выбранные настройки.");
+ Add(new Label{ForeColor=muted,Font=new Font("Segoe UI",9.5f)},29,338,570,49,Ui.Warning);
  progress=Add(new ProgressBar{Visible=false,Style=ProgressBarStyle.Marquee},29,389,564,5,"");
  info=Add(new Label{ForeColor=blue,AutoEllipsis=true},29,400,565,42,"");
- undo=Btn("Отменить последнее применение",29,448,286,false);undo.Enabled=File.Exists(Engine.backup);
- apply=Btn("Применить",421,448,172,true);
+ undo=Btn(Ui.Undo,29,448,286,false);undo.Enabled=File.Exists(Engine.backup);
+ apply=Btn(Ui.Apply,421,448,172,true);
  apply.Click+=delegate{Run(false);};undo.Click+=delegate{Run(true);};
  AllowDrop=true;
  DragEnter+=delegate(object o,DragEventArgs e){if(!busy&&e.Data.GetDataPresent(DataFormats.FileDrop))e.Effect=DragDropEffects.Copy;};
  DragDrop+=delegate(object o,DragEventArgs e){var a=e.Data.GetData(DataFormats.FileDrop) as string[];
- if(!busy&&a!=null&&a.Length==1&&Directory.Exists(a[0])){path.Text=a[0];info.Text="";}else info.Text="Перетащите одну папку или диск.";};
+ if(!busy&&a!=null&&a.Length==1&&Directory.Exists(a[0])){path.Text=a[0];info.Text="";}else info.Text=Ui.Drop;};
  FormClosing+=delegate(object o,FormClosingEventArgs e){e.Cancel=busy;};
  }
  void Run(bool restore){
@@ -228,19 +233,19 @@ class MainWindow:Form {
  try{
  string dir=restore?(string)XElement.Load(Engine.backup).Attribute("root"):Environment.ExpandEnvironmentVariables(path.Text.Trim().Trim('"'));
  if(dir.Length==2&&dir[1]==':')dir+="\\";
- if(!Path.IsPathRooted(dir)||(!dir.StartsWith(@"\\")&&(dir.Length<3||dir[1]!=':'||(dir[2]!='\\'&&dir[2]!='/'))))throw new IOException("Укажите полный путь к папке или диску.");
+ if(!Path.IsPathRooted(dir)||(!dir.StartsWith(@"\\")&&(dir.Length<3||dir[1]!=':'||(dir[2]!='\\'&&dir[2]!='/'))))throw new IOException(Ui.FullPath);
  dir=Path.GetFullPath(dir);
  bool all=rec.Checked;int v=view.SelectedIndex,s=sort.SelectedIndex,g=group.SelectedIndex,a=sd.SelectedIndex==0?1:-1,b=gd.SelectedIndex==0?1:-1;
- if(!restore&&v+s+g==0)throw new IOException("Выберите хотя бы один параметр.");
- string msg=restore?"Восстановить параметры из последней копии?":all?"Применить настройки к папке и всем её подпапкам?":"Применить настройки только к этой папке?";
- if(MessageBox.Show(this,msg+"\n\n"+dir+"\n\n"+(restore?"Будут восстановлены только сохранённые значения, которые с тех пор не менялись.":"При применении предыдущая копия для отмены будет заменена."),Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
- busy=true;Enabled=false;progress.Visible=true;info.Text="Обработка настроек Проводника…";
+ if(!restore&&v+s+g==0)throw new IOException(Ui.Select);
+ string msg=restore?Ui.RestorePrompt:all?Ui.TreePrompt:Ui.FolderPrompt;
+ if(MessageBox.Show(this,msg+"\n\n"+dir+"\n\n"+(restore?Ui.RestoreNote:Ui.Overwrite),Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+ busy=true;Enabled=false;progress.Visible=true;info.Text=Ui.Progress;
  var worker=new Thread(new ThreadStart(delegate{
  string result;bool failed=false;
  try{result=restore?Engine.Undo():Engine.Apply(dir,all,v,s,a,g,b);}
  catch(Exception ex){failed=true;result=ex.Message;}
  BeginInvoke(new Action(delegate{busy=false;Enabled=true;progress.Visible=false;undo.Enabled=File.Exists(Engine.backup);
- info.Text=failed?"Операция не завершена.":result;
+ info.Text=failed?Ui.Failed:result;
  if(failed)MessageBox.Show(this,result,Text,MessageBoxButtons.OK,MessageBoxIcon.Warning);}));
  }));
  worker.SetApartmentState(ApartmentState.STA);worker.Start();
