@@ -25,7 +25,9 @@ To turn off grouping everywhere under Downloads while preserving each folder’s
 
 ## How it works
 
-Folder View Mode uses `SHGetViewStatePropertyBag` to identify the selected folder. It maps cached `BagMRU` entries to paths, updates matching views in `Bags` and sets `Inherit` defaults for subfolders without a saved view. The count shows cached folder entries updated. New subfolders can inherit the settings even after the app exits.
+Folder View Mode uses `SHGetViewStatePropertyBag` to identify the selected folder. It maps cached `BagMRU` entries to paths, updates matching views in `Bags` and sets `Inherit` defaults for subfolders without a saved view. The count shows unique folder paths updated. New subfolders can inherit the settings even after the app exits.
+
+For network folders, use the same path you use in File Explorer. A mapped drive and a UNC path such as `\\server\share` can have separate views. Version 1.1.1 checks both local and roaming view caches and tracks them separately for undo. Earlier backups are still supported.
 
 Changes affect the current user’s File Explorer settings in `HKCU`. The app leaves your files, `desktop.ini` and global templates alone. Windows may evict cached entries or reset them during updates. Libraries, special folders, network shares and alternate paths can use separate settings.
 

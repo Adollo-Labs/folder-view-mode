@@ -11,7 +11,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 [assembly: System.Reflection.AssemblyTitle("Folder View Mode")]
 [assembly: System.Reflection.AssemblyProduct("Folder View Mode")]
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.1.0")]
 [assembly: System.Reflection.AssemblyCopyright("Copyright © 2026 Adollo-Labs")]
 
 [ComImport,Guid("55272A00-42CB-11CE-8135-00AA004BB851"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -30,7 +30,12 @@ class Engine {
  struct Key { public Guid fmt; public int pid; }
  [DllImport("propsys.dll",CharSet=CharSet.Unicode,ExactSpelling=true,PreserveSig=false)]
  static extern void PSGetPropertyKeyFromName(string name,out Key key);
- const string Base=@"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\";
+ // Slot numbers belong to a single BagMRU tree. Never reuse them across stores.
+ enum Store { Local, Roaming }
+ static string Root(Store store){
+     return store==Store.Roaming ? @"Software\Microsoft\Windows\Shell\" : LocalRoot;
+ }
+ const string LocalRoot=@"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\";
  static string[] templates=("5c4f28b5-f869-4e84-8e60-f11db97c5cc7 5fa96407-7e77-483c-ac93-691d05850de8 7d49d726-3c21-4f05-99aa-fdc2c9474656 885a186e-a440-4ada-812b-db871b942259 94d6ddcc-4a68-4175-a374-bd584a510b78 b3690e58-e961-423b-b687-386ebfd83239 4F01EBC5-2385-41f2-A28E-2C5C91FB56E0 51294DA1-D7B1-485b-9E9A-17CFFE33E187 672ECD7E-AF04-4399-875C-0290845B6247 71D642A9-F2B1-42cd-AD92-EB9300C7CC0A DD61BD66-70E8-48dd-9655-65C5E1AAC2D1").Split(' ').Select(s=>new Guid(s).ToString("B").ToUpperInvariant()).ToArray();
  static string[] props="ItemNameDisplay DateModified DateCreated Size ItemTypeText FileExtension DateAccessed ItemFolderPathDisplay Media.Duration Photo.DateTaken Image.Dimensions Rating".Split();
  static string[] vids="137E7700-3573-11CF-AE69-08002B2E1262 0E1FA5E0-3573-11CF-AE69-08002B2E1262 0057D0E0-3573-11CF-AE69-08002B2E1262 65F125E5-7BE1-4810-BA9D-D271C8432CE3 30C2C434-0889-4C8D-985D-A9F71830B0A9".Split();
@@ -55,21 +60,21 @@ class Engine {
  }
  return v;
  }
- static string Shell(int slot){return Base+@"Bags\"+slot+@"\Shell";}
+ static string Shell(Store store,int slot){return Root(store)+@"Bags\"+slot+@"\Shell";}
  // Ask the shell to allocate the canonical slot, even for an unvisited folder.
- static int Identify(string path){
+ static int Identify(Store store,string path){
  IntPtr p;SHParseDisplayName(path,IntPtr.Zero,out p,0,IntPtr.Zero);
  string token="FolderView_"+Guid.NewGuid().ToString("N");
  try{
- Guid id=typeof(Bag).GUID;Bag b;SHGetViewStatePropertyBag(p,"Shell",5,ref id,out b);
+ Guid id=typeof(Bag).GUID;Bag b;SHGetViewStatePropertyBag(p,"Shell",store==Store.Roaming ? 0x25u : 5u,ref id,out b);
  try{object one=1;b.Write(token,ref one);}finally{Marshal.ReleaseComObject(b);}
  }finally{Marshal.FreeCoTaskMem(p);}
- using(var bags=Registry.CurrentUser.OpenSubKey(Base+"Bags")){
+ using(var bags=Registry.CurrentUser.OpenSubKey(Root(store)+"Bags")){
  foreach(string s in bags.GetSubKeyNames()){
  int n;if(!int.TryParse(s,out n))continue;
- using(var k=Registry.CurrentUser.OpenSubKey(Shell(n))){
+ using(var k=Registry.CurrentUser.OpenSubKey(Shell(store,n))){
  if(k==null||k.GetValue(token)==null)continue;
- using(var w=Registry.CurrentUser.OpenSubKey(Shell(n),true))w.DeleteValue(token);
+ using(var w=Registry.CurrentUser.OpenSubKey(Shell(store,n),true))w.DeleteValue(token);
  return n;
  }}}
  throw new IOException(Ui.NoSlot);
@@ -95,18 +100,23 @@ class Engine {
  if(child.SubKeyCount>0){Array.Resize(ref full,full.Length-2);Scan(child,full,root,recursive,found,depth+1);}
  }}
  }
- static Dictionary<int,string> Find(string path,bool rec){
+ static Dictionary<int,string> Find(Store store,string path,bool rec){
  var result=new Dictionary<int,string>();
- using(var k=Registry.CurrentUser.OpenSubKey(Base+"BagMRU"))Scan(k,new byte[0],Norm(path),rec,result,0);
+ using(var k=Registry.CurrentUser.OpenSubKey(Root(store)+"BagMRU"))if(k!=null)Scan(k,new byte[0],Norm(path),rec,result,0);
  return result;
  }
  static string Encode(object val){return val is byte[]?Convert.ToBase64String((byte[])val):val==null?"":val.ToString();}
+ // Backups from 1.0 and 1.1.0 contain local entries only.
+ static Store RowStore(XElement row){
+     return (bool?)row.Attribute("roaming")==true ? Store.Roaming : Store.Local;
+ }
  static string Sub(XElement row){
  int slot=(int)row.Attribute("n");int t=(int)row.Attribute("t");
- return Shell(slot)+"\\"+templates[t]+((bool)row.Attribute("inherit")?"\\Inherit":"");
+ return Shell(RowStore(row),slot)+"\\"+templates[t]+((bool)row.Attribute("inherit")?"\\Inherit":"");
  }
- static void Snapshot(XElement doc,int slot,string path,int t,bool inherit,Dictionary<string,object> values){
+ static void Snapshot(XElement doc,Store store,int slot,string path,int t,bool inherit,Dictionary<string,object> values){
  var row=new XElement("folder",new XAttribute("n",slot),new XAttribute("path",path),new XAttribute("t",t),new XAttribute("inherit",inherit));
+ if(store==Store.Roaming)row.SetAttributeValue("roaming",true);
  using(var k=Registry.CurrentUser.OpenSubKey(Sub(row))){
  foreach(var kv in values){
  object old=k==null?null:k.GetValue(kv.Key);
@@ -115,28 +125,48 @@ class Engine {
  }}
  doc.Add(row);
  }
+ static XElement Plan(string path,bool rec,Dictionary<string,object> values){
+     var doc=new XElement("backup",new XAttribute("root",path));
+     string root=Norm(path);
+     foreach(Store store in new[]{Store.Local,Store.Roaming}){
+         var found=Find(store,path,rec);
+         if(!found.Values.Contains(root,StringComparer.OrdinalIgnoreCase) &&
+            (store==Store.Local || path.StartsWith(@"\\"))){
+             int slot=Identify(store,path);
+             found=Find(store,path,rec);
+             string actual;
+             if(!found.TryGetValue(slot,out actual) ||
+                !actual.Equals(root,StringComparison.OrdinalIgnoreCase))
+                 throw new IOException(Ui.Unverified);
+         }
+         foreach(var pair in found){
+             bool top=pair.Value.Equals(root,StringComparison.OrdinalIgnoreCase);
+             using(var shell=Registry.CurrentUser.OpenSubKey(Shell(store,pair.Key))){
+                 if(!top && shell==null)continue;
+                 for(int t=0;t<templates.Length;t++){
+                     if(top){
+                         Snapshot(doc,store,pair.Key,pair.Value,t,false,values);
+                         if(rec)Snapshot(doc,store,pair.Key,pair.Value,t,true,values);
+                         continue;
+                     }
+                     using(var k=shell.OpenSubKey(templates[t])){
+                         if(k==null)continue;
+                         Snapshot(doc,store,pair.Key,pair.Value,t,false,values);
+                         using(var inh=k.OpenSubKey("Inherit"))
+                             if(inh!=null)Snapshot(doc,store,pair.Key,pair.Value,t,true,values);
+                     }
+                 }
+             }
+         }
+     }
+     return doc;
+ }
  public static string Apply(string path,bool rec,int view,int sort,int sd,int group,int gd){
  if(!Directory.Exists(path))throw new IOException(Ui.Unavailable);
  var values=Values(view,sort,sd,group,gd);
  if(values.Count==0)throw new IOException(Ui.Select);
- int slot=Identify(path);
- var found=Find(path,rec);
- if(!found.ContainsKey(slot)||!found[slot].Equals(Norm(path),StringComparison.OrdinalIgnoreCase))throw new IOException(Ui.Unverified);
- var doc=new XElement("backup",new XAttribute("root",path));
- int count=0;
- foreach(var pair in found){
- bool top=pair.Value.Equals(Norm(path),StringComparison.OrdinalIgnoreCase);
- using(var shell=Registry.CurrentUser.OpenSubKey(Shell(pair.Key))){
- if(!top&&shell==null)continue;
- count++;
- for(int t=0;t<templates.Length;t++){
- if(top){Snapshot(doc,pair.Key,pair.Value,t,false,values);if(rec)Snapshot(doc,pair.Key,pair.Value,t,true,values);}
- else using(var k=shell.OpenSubKey(templates[t])){
- if(k==null)continue;
- Snapshot(doc,pair.Key,pair.Value,t,false,values);
- using(var inh=k.OpenSubKey("Inherit"))if(inh!=null)Snapshot(doc,pair.Key,pair.Value,t,true,values);
- }
- }}}
+ var doc=Plan(path,rec,values);
+ int count=doc.Elements().Select(row=>(string)row.Attribute("path")).Distinct(StringComparer.OrdinalIgnoreCase).Count();
  Directory.CreateDirectory(Path.GetDirectoryName(backup));
  doc.Save(backup+".tmp");
  if(File.Exists(backup))File.Replace(backup+".tmp",backup,null);else File.Move(backup+".tmp",backup);
@@ -146,10 +176,11 @@ class Engine {
  return string.Format(Ui.Done, count, rec ? Ui.Inherited : Ui.Single);
  }
  public static string Undo(){
- var doc=XElement.Load(backup);var found=Find((string)doc.Attribute("root"),true);
+ var doc=XElement.Load(backup);var maps=doc.Elements().Select(RowStore).Distinct()
+     .ToDictionary(store=>store,store=>Find(store,(string)doc.Attribute("root"),true));
  var types=Values(1,1,1,2,1);int skipped=0,done=0;
  foreach(var row in doc.Elements()){
- string path; if(!found.TryGetValue((int)row.Attribute("n"),out path)||path!=(string)row.Attribute("path")){skipped++;continue;}
+ string path; if(!maps[RowStore(row)].TryGetValue((int)row.Attribute("n"),out path)||!path.Equals((string)row.Attribute("path"),StringComparison.OrdinalIgnoreCase)){skipped++;continue;}
  using(var k=Registry.CurrentUser.OpenSubKey(Sub(row),true)){
  if(k==null){skipped++;continue;}
  foreach(var item in row.Elements()){
